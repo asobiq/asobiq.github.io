@@ -488,6 +488,9 @@ body, #board, .tile, .ent .rock, button{
   border:2px solid var(--panelBorder);border-radius:10px;padding:11px;
 }
 .editorStartBtn:active{transform:translateY(2px);}
+/* ステージ選択の上のモード4つは 2×2 に並べる */
+#pickModes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;}
+#pickModes button{width:auto;min-width:0;margin:0;min-height:58px;padding:8px 6px;font-size:14px;letter-spacing:0;line-height:1.3;}
 /* ===== チュートリアル ===== */
 #tutorial{
   position:fixed;inset:0;z-index:50;display:none;
@@ -1635,7 +1638,7 @@ button:active{transform:translateY(2px);}
     <button id="soundBtn" aria-label="おんがく">🎵</button>
     <button id="themeBtn" aria-label="テーマ">🎨</button>
     <button id="langBtn">EN</button>
-    <button id="nameSetBtn" aria-label="名前">👤</button>
+    <button id="nameSetBtn" aria-label="名前"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" style="fill:#e0a13a"><circle cx="12" cy="8" r="4.3"/><path d="M3.5 21c0-4.8 3.8-7.6 8.5-7.6s8.5 2.8 8.5 7.6z"/></svg></button>
   </div>
 </header>
 <div id="topbar">
@@ -1724,10 +1727,12 @@ button:active{transform:translateY(2px);}
 <div id="picker">
   <div id="pickerBox">
     <h3><span id="pickerTitle">ステージをえらぶ</span> <button id="pickerClose">とじる</button></h3>
-    <button id="dailyStart" class="endlessStartBtn">🗓 今日のイワオシ</button>
-    <button id="endlessStart" class="endlessStartBtn">∞ エンドレスモード</button>
-    <button id="myCoursesStart" class="editorStartBtn">📁 マイコース</button>
-    <button id="communityStart" class="editorStartBtn">🌏 みんなのコース</button>
+    <div id="pickModes">
+      <button id="dailyStart" class="endlessStartBtn">🗓 今日のイワオシ</button>
+      <button id="endlessStart" class="endlessStartBtn">∞ エンドレスモード</button>
+      <button id="myCoursesStart" class="editorStartBtn">📁 マイコース</button>
+      <button id="communityStart" class="editorStartBtn">🌏 みんなのコース</button>
+    </div>
     <div id="pickGrid"></div>
   </div>
 </div>
@@ -8357,7 +8362,9 @@ const Community = {
   },
   onClear(ovTextEl){
     const d=this.playing; if(!d) return;
-    if(!this.marked('cleared', d.id)){ this.mark('cleared', d.id); this.bump(d, 'clears'); }
+    // 記録に残るのは「初めてクリアしたとき」だけ(2回目以降は解き方を知っているので対象外)
+    const first = !this.marked('cleared', d.id);
+    if(first){ this.mark('cleared', d.id); this.bump(d, 'clears'); }
     const myUid = Daily._fb ? Daily._fb.uid : null;
     const timeMs = Math.max(0, Math.min(86400000, Date.now()-(this.startTime||Date.now())));
     const recRow=document.createElement('div'); recRow.className='ovRec'; ovTextEl.appendChild(recRow);
@@ -8366,10 +8373,13 @@ const Community = {
     const mine = this.t('今回: ','You: ')+this.recText(steps, timeMs)+(pb ? this.t('（自己ベスト）',' (your best)') : '');
     if(d.uid===myUid){ recRow.textContent = mine + (cur() ? '　/　'+cur() : ''); return; }   // 作者は記録対象外・自分のコースにはいいねしない
     const better = (typeof d.bestSteps!=='number') || steps<d.bestSteps || (steps===d.bestSteps && timeMs<d.bestTimeMs);
-    if(better){
+    if(!first){
+      recRow.textContent = mine + (cur() ? '　/　'+cur() : '');
+      const nt=document.createElement('div'); nt.className='ovRec'; nt.style.opacity='.75'; nt.textContent=this.t('※ 記録に残るのは初回クリアだけです','* Only your first clear counts for the record'); ovTextEl.appendChild(nt);
+    } else if(better){
       recRow.textContent = mine;
       this.submitBest(d, steps, timeMs).then(ok=>{ recRow.textContent = ok ? this.t('🏆 新記録! ','🏆 New record! ')+this.recText(steps, timeMs) : mine + (cur() ? '　/　'+cur() : ''); });
-    } else { recRow.textContent = mine + '　/　' + cur(); }
+    } else { recRow.textContent = mine + '　/　' + cur(); this.markFirst(d); }
     const row=document.createElement('div'); row.id='ovLikeRow';
     const btn=document.createElement('button'); btn.id='ovLikeBtn';
     const liked=this.marked('liked', d.id);
@@ -8384,9 +8394,18 @@ const Community = {
     const fb=await Daily.ensureFb(); if(!fb) return false;
     const name=await Daily.ensureName(); if(!name) return false;
     try{
-      await this.col(fb).doc(d.id).update({ bestSteps: st|0, bestTimeMs: timeMs|0, bestName: name, bestUid: fb.uid });
+      // 初クリアの印(firsts/{uid})と同時に書く。印がすでにあればサーバーが拒否する=1人1回だけ
+      const ref=this.col(fb).doc(d.id), b=fb.db.batch();
+      b.set(ref.collection('firsts').doc(fb.uid), { at: firebase.firestore.FieldValue.serverTimestamp() });
+      b.update(ref, { bestSteps: st|0, bestTimeMs: timeMs|0, bestName: name, bestUid: fb.uid });
+      await b.commit();
       d.bestSteps=st|0; d.bestTimeMs=timeMs|0; d.bestName=name; d.bestUid=fb.uid; return true;
-    }catch(e){ return false; }
+    }catch(e){ this.markFirst(d); return false; }
+  },
+  // 記録にならなかった初クリアでも印だけは残す(あとから良い記録を出し直せないようにする)
+  async markFirst(d){
+    const fb=await Daily.ensureFb(); if(!fb) return;
+    try{ await this.col(fb).doc(d.id).collection('firsts').doc(fb.uid).set({ at: firebase.firestore.FieldValue.serverTimestamp() }); }catch(e){}
   },
   async like(d){
     const fb=await Daily.ensureFb(); if(!fb) return false;
