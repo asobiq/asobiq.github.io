@@ -6374,6 +6374,8 @@ function decodeLevel(hash){
   const bm=/:b(\d+)/.exec(opts); const breaks = bm ? +bm[1] : 0;
   const slide = /:s1/.test(opts);
   const pslide = /:p1/.test(opts);
+  // 細工したリンクで巨大な盤面を読み込ませて固まらせるのを防ぐ(みんなのコースの投稿条件と同じ上限)
+  if(W<3||H<3||W>16||H>16||breaks>9) return null;
   if(flat.length!==W*H) return null;
   const rows=[];
   for(let y=0;y<H;y++) rows.push(flat.slice(y*W,(y+1)*W));
