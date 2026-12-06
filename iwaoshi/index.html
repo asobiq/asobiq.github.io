@@ -6777,7 +6777,7 @@ function renderMyCourses(){
     };
     const link=document.createElement('button'); link.className='cLink'; link.textContent=(lang==='en')?'🔗 Link':'🔗 リンク';
     link.onclick=()=>{
-      const base=location.origin+location.pathname;
+      const base=SHARE_BASE;   // アプリ内のアドレス(localhost)ではなく、公開Web版のアドレスにする
       const url=base+'#'+encodeLevel(c.map, c.breaks||0, c.slide||false, c.pslide||false);
       const orig=link.textContent;
       copyText(url, ()=>{ link.textContent=(lang==='en')?'✓ Copied':'✓ コピー'; setTimeout(()=>{ link.textContent=orig; },1500); });
